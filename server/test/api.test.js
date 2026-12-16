@@ -85,3 +85,11 @@ test('settings: owners cannot see or delete each other\'s data', { skip: !dbUri 
   assert.equal((await api(`/${data._id}`, bob, { method: 'DELETE' })).status, 404);
   assert.equal((await api(`/${data._id}`, alice, { method: 'DELETE' })).status, 204);
 });
+
+test('unknown API and upload paths stay 404 and never return the web app', async () => {
+  for (const url of ['/api/nope', '/uploads/missing.glb']) {
+    const res = await fetch(`${base}${url}`);
+    assert.equal(res.status, 404);
+    assert.match(res.headers.get('content-type'), /json/);
+  }
+});

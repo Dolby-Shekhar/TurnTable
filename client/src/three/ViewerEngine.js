@@ -3,12 +3,22 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { createTurntable, tintTurntable } from './turntable.js';
 
 /**
  * Framework-agnostic Three.js wrapper. React only talks to this class through
  * its public methods; it never touches the scene graph directly. That keeps
  * rendering concerns out of React's render cycle (no re-render per frame).
  */
+const VIEWS = {
+  hero: [0.7, 0.45, 1],
+  front: [0, 0.12, 1],
+  side: [1, 0.12, 0],
+  top: [0, 1, 0.001],
+};
+const calm = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+const ease = (t) => 1 - Math.pow(1 - t, 3);
+
 export class ViewerEngine {
   constructor(container, { onPick } = {}) {
     this.container = container;
@@ -20,10 +30,13 @@ export class ViewerEngine {
     this.markers = new Map();
     this.loadToken = 0;
     this.gridOn = true;
-    this.grid = null;
+    this.stage = null;
+    this.tween = null;
+    this.intro = null;
+    this.pickMode = false;
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color('#0e1120');
+    this.scene.background = new THREE.Color('#161c33');
 
     this.camera = new THREE.PerspectiveCamera(45, 1, 0.01, 1000);
     this.camera.position.set(2.5, 1.5, 3.5);
@@ -52,12 +65,16 @@ export class ViewerEngine {
 
     this.raycaster = new THREE.Raycaster();
     this.renderer.domElement.addEventListener('dblclick', this.handleDoubleClick);
+    this.renderer.domElement.addEventListener('pointerdown', this.handlePointerDown);
+    this.renderer.domElement.addEventListener('pointerup', this.handlePointerUp);
+    this.controls.addEventListener('start', () => (this.tween = null)); // the user always wins over animation
 
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(container);
     this.resize();
 
     this.renderer.setAnimationLoop(() => {
+      this.animate(performance.now());
       this.controls.update();
       this.renderer.render(this.scene, this.camera);
       this.updateMarkers();
@@ -66,7 +83,7 @@ export class ViewerEngine {
 
   // ---------- public API ----------
 
-  loadModel(url) {
+  loadModel(url, onProgress) {
     const token = ++this.loadToken; // ignore stale loads if the user picks another file quickly
     return new Promise((resolve, reject) => {
       // A model may only read itself and embedded data: no requests to third-party hosts.
@@ -79,7 +96,7 @@ export class ViewerEngine {
           this.setModel(gltf.scene);
           resolve();
         },
-        undefined,
+        (e) => token === this.loadToken && e.total && onProgress?.(Math.min(99, Math.round((e.loaded / e.total) * 100))),
         (err) => token === this.loadToken && reject(new Error(err?.message || 'Could not load model')),
       );
     });
@@ -100,11 +117,26 @@ export class ViewerEngine {
 
   setGrid(on) {
     this.gridOn = on;
-    if (this.grid) this.grid.visible = on;
+    if (this.stage) this.stage.visible = on;
   }
 
   setBackground(hex) {
     this.scene.background = new THREE.Color(hex);
+    if (this.stage) tintTurntable(this.stage, this.scene.background);
+  }
+
+  setPickMode(on) {
+    this.pickMode = on;
+    this.renderer.domElement.style.cursor = on ? 'crosshair' : 'grab';
+  }
+
+  /** Fly the camera to a named view, orbiting around the model rather than cutting through it. */
+  setView(name, duration = 900) {
+    if (!this.model || !VIEWS[name]) return;
+    const to = new THREE.Spherical().setFromVector3(new THREE.Vector3(...VIEWS[name]));
+    to.radius = this.fitDistance * Math.hypot(...VIEWS.hero);
+    const from = new THREE.Spherical().setFromVector3(this.camera.position.clone().sub(this.controls.target));
+    this.flyTo(from, to, duration);
   }
 
   setWireframe(on) {
@@ -161,7 +193,7 @@ export class ViewerEngine {
   }
 
   resetView() {
-    if (this.model) this.frameModel();
+    this.setView('hero');
   }
 
   dispose() {
@@ -169,10 +201,12 @@ export class ViewerEngine {
     this.renderer.setAnimationLoop(null);
     this.resizeObserver.disconnect();
     this.renderer.domElement.removeEventListener('dblclick', this.handleDoubleClick);
+    this.renderer.domElement.removeEventListener('pointerdown', this.handlePointerDown);
+    this.renderer.domElement.removeEventListener('pointerup', this.handlePointerUp);
     this.controls.dispose();
     if (this.model) this.disposeObject(this.model);
     this.envTexture?.dispose();
-    if (this.grid) { this.grid.geometry.dispose(); this.grid.material.dispose(); }
+    if (this.stage) this.disposeObject(this.stage);
     this.renderer.dispose();
     this.renderer.domElement.remove();
     this.overlay.remove();
@@ -203,23 +237,55 @@ export class ViewerEngine {
     const maxDim = Math.max(size.x, size.y, size.z) || 1;
     // Fit the narrower field of view so portrait screens don't crop the model.
     const halfV = Math.tan((this.camera.fov * Math.PI) / 360);
-    const dist = (maxDim / (2 * halfV * Math.min(1, this.camera.aspect))) * 1.6;
-    this.camera.position.set(dist * 0.7, dist * 0.45, dist);
+    this.fitDistance = (maxDim / (2 * halfV * Math.min(1, this.camera.aspect))) * 1.85;
     this.camera.near = maxDim / 100;
     this.camera.far = maxDim * 100;
     this.camera.updateProjectionMatrix();
-    // Soft floor grid under the model for depth and scale.
-    if (this.grid) { this.scene.remove(this.grid); this.grid.geometry.dispose(); this.grid.material.dispose(); }
-    this.grid = new THREE.GridHelper(maxDim * 4, 48, 0x8b5cf6, 0x6b7280);
-    this.grid.material.transparent = true;
-    this.grid.material.opacity = 0.22;
-    this.grid.position.y = -size.y / 2;
-    this.grid.visible = this.gridOn;
-    this.scene.add(this.grid);
+    this.buildStage(size, maxDim);
     this.controls.target.set(0, 0, 0);
     this.controls.minDistance = maxDim * 0.2;
     this.controls.maxDistance = maxDim * 20;
-    this.controls.update();
+
+    // Entrance: the camera swings round while the product settles onto the turntable.
+    const end = new THREE.Spherical().setFromVector3(new THREE.Vector3(...VIEWS.hero));
+    end.radius *= this.fitDistance;
+    const start = new THREE.Spherical(end.radius * 1.7, end.phi - 0.45, end.theta - 1.9);
+    this.flyTo(start, end, 1600);
+    this.intro = calm() ? null : { t0: performance.now(), rest: this.model.position.y, lift: maxDim * 0.3 };
+  }
+
+  buildStage(size, maxDim) {
+    if (this.stage) {
+      this.scene.remove(this.stage);
+      this.disposeObject(this.stage);
+    }
+    this.stage = createTurntable(size, maxDim);
+    this.stage.visible = this.gridOn;
+    this.scene.add(this.stage);
+    tintTurntable(this.stage, this.scene.background);
+  }
+
+  flyTo(from, to, duration) {
+    const turn = THREE.MathUtils.euclideanModulo(to.theta - from.theta + Math.PI, Math.PI * 2) - Math.PI;
+    this.tween = { from, to, turn, t0: performance.now(), duration: calm() ? 1 : duration };
+  }
+
+  animate(now) {
+    if (this.tween) {
+      const { from, to, turn, t0, duration } = this.tween;
+      const t = Math.min(1, Math.max(0, (now - t0) / duration));
+      const k = ease(t);
+      const lerp = THREE.MathUtils.lerp;
+      this.camera.position
+        .setFromSpherical(new THREE.Spherical(lerp(from.radius, to.radius, k), lerp(from.phi, to.phi, k), from.theta + turn * k))
+        .add(this.controls.target.multiplyScalar(1 - k));
+      if (t === 1) this.tween = null;
+    }
+    if (this.intro && this.model) {
+      const t = Math.min(1, Math.max(0, (now - this.intro.t0) / 1100));
+      this.model.position.y = this.intro.rest + this.intro.lift * (1 - ease(t));
+      if (t === 1) this.intro = null;
+    }
   }
 
   forEachMaterial(fn) {
@@ -247,14 +313,28 @@ export class ViewerEngine {
     this.camera.updateProjectionMatrix();
   }
 
+  handlePointerDown = (e) => {
+    this.down = [e.clientX, e.clientY];
+  };
+
+  // In hotspot mode a single tap places a pin; a drag still rotates.
+  handlePointerUp = (e) => {
+    if (!this.pickMode || !this.down || e.button !== 0) return;
+    if (Math.hypot(e.clientX - this.down[0], e.clientY - this.down[1]) < 6) this.pick(e);
+  };
+
   handleDoubleClick = (e) => {
-    if (!this.model || !this.onPick) return;
+    if (!this.pickMode) this.pick(e);
+  };
+
+  pick(e) {
+    if (!this.model || !this.onPick || this.intro) return;
     const rect = this.renderer.domElement.getBoundingClientRect();
     const ndc = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
     this.raycaster.setFromCamera(ndc, this.camera);
     const hit = this.raycaster.intersectObject(this.model, true)[0];
     if (hit) this.onPick(hit.point.toArray().map((n) => +n.toFixed(4)));
-  };
+  }
 
   updateMarkers() {
     if (!this.annotations.length) return;

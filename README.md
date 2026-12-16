@@ -3,14 +3,14 @@
 A full-stack 3D product viewer. Load a GLB/GLTF model, orbit around it, tweak the scene, and persist
 viewer configurations in MongoDB.
 
-**Live demo:** _add Vercel URL_ &nbsp;|&nbsp; **API:** _add Render URL_/api/health &nbsp;|&nbsp; **Tech doc:** [docs/TECHNICAL_DOCUMENT.pdf](docs/TECHNICAL_DOCUMENT.pdf)
+**Live demo:** _add Render URL_ &nbsp;|&nbsp; **Tech doc:** [docs/TECHNICAL_DOCUMENT.pdf](docs/TECHNICAL_DOCUMENT.pdf)
 
 ## Features
 
 | Area | What's included |
 |---|---|
 | 3D viewer | GLTFLoader, OrbitControls (rotate / zoom / pan, with damping), ambient + directional light, auto-framing of any model size |
-| UI controls | Local GLB/GLTF upload, background colour picker, wireframe toggle, reset view |
+| UI controls | Local GLB/GLTF upload, backdrop picker, wireframe toggle, camera views, turntable platform, animated 3D interface |
 | Backend | `POST` upload (disk storage, returns URL), `POST` save settings, `GET` fetch settings |
 | Bonus | Environment (IBL) lighting, material tint override, double-click hotspots/annotations (saved with the config) |
 
@@ -59,31 +59,44 @@ Tests: `cd server && npm test`. Set `MONGODB_URI_TEST` to a **disposable** datab
 ## Project structure
 
 ```
-client/                      React + Vite
-  src/three/ViewerEngine.js  all Three.js code (scene, lights, controls, loader, hotspots)
-  src/components/            Viewer3D (React shell), ControlsPanel, AnnotationList, SavedSettings
-  src/api/client.js          fetch wrapper for the REST API
-server/                      Express + Mongoose
-  src/routes/                URL -> controller mapping
-  src/controllers/           request handling + zod validation
-  src/middleware/            multer upload, central error handler
-  src/models/                ViewerSetting schema
-  src/utils/                 ApiError, asyncHandler, GLB/GLTF content sniffing
-docs/TECHNICAL_DOCUMENT.pdf  architecture, decisions, deployment
+client/                    React + Vite
+  src/App.jsx              page state and actions
+  src/components/layout/   TopBar
+  src/components/viewer/   Stage (overlays), Viewer3D (React shell for the engine)
+  src/components/panels/   UploadButton, SceneControls, AnnotationList, SavedSettings
+  src/hooks/               useToast, useSavedSettings
+  src/three/               ViewerEngine (scene, camera, loading, hotspots), turntable
+  src/api/client.js        fetch wrapper for the REST API
+  src/styles/              one stylesheet per area; index.css sets the order
+server/                    Express + Mongoose
+  src/routes/              URL to controller mapping
+  src/controllers/         request handling and validation
+  src/middleware/          owner token, upload, error handler
+  src/models/              ViewerSetting schema
+  src/utils/               ApiError, public URL, model file checks
+  test/                    API tests
+docs/TECHNICAL_DOCUMENT.pdf
+render.yaml                Render Blueprint
+package.json               build and start for the single service
 ```
 
-## Deployment
+## Deployment (one Render web service)
 
-1. **Database** – create a free MongoDB Atlas cluster, allow network access, copy the connection string.
-2. **API on Render** – New > Blueprint (uses `render.yaml`) or Web Service with root dir `server`,
-   build `npm install`, start `npm start`. Env vars: `MONGODB_URI`, `CLIENT_ORIGIN=https://<your-vercel-app>`.
-3. **Client on Vercel** – import the repo, set root directory `client`, add env var
-   `VITE_API_URL=https://<your-render-service>.onrender.com`, deploy.
-4. Update `CLIENT_ORIGIN` on Render with the final Vercel URL if it changed, and redeploy.
+Express serves the built React app and the API from the same URL.
 
-> **Note on storage:** Render's free tier has an ephemeral disk, so uploaded files disappear on restart/redeploy.
-> Attach a persistent disk (set `UPLOAD_DIR` to its mount path) or swap the storage layer for S3 –
-> only `middleware/upload.js` and `controllers/modelController.js` need to change.
+1. Create a free MongoDB Atlas cluster, add a database user, allow network access from `0.0.0.0/0` (Render free services have no fixed IP, so use a strong password) and copy the connection string.
+2. Push this folder to a GitHub repository (the `render.yaml` must be at the repository root).
+3. In Render choose **New > Blueprint**, pick the repository and paste `MONGODB_URI` when asked.
+   For a manual Web Service instead: leave Root Directory empty, build `npm run build`, start `npm start`,
+   and set `MONGODB_URI`, `NODE_ENV=production`, `NODE_VERSION=22`.
+4. Open the service URL. `/api/health` should report `"db": "connected"`.
+
+With a custom domain, set `PUBLIC_BASE_URL=https://your.domain` and use that domain to open the app.
+
+> **Storage:** Render's free tier has an ephemeral disk, so uploaded models disappear on restart or redeploy.
+> Attach a persistent disk and set `UPLOAD_DIR` to its mount path to keep them.
+
+To try the production build locally: `npm run build && npm start` (with `MONGODB_URI` in `server/.env`), then open http://localhost:5000.
 
 ## Security notes and limitations
 

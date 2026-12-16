@@ -1,24 +1,21 @@
-# Render Blueprint for the API. The React client is deployed separately on Vercel.
+# Render Blueprint: one web service serves both the React app and the API.
 services:
   - type: web
-    name: turntable-api
+    name: turntable
     runtime: node
-    rootDir: server
-    buildCommand: npm ci --omit=dev
+    buildCommand: npm run build
     startCommand: npm start
     healthCheckPath: /api/health
     envVars:
       - key: MONGODB_URI
         sync: false            # paste your MongoDB Atlas connection string
-      - key: CLIENT_ORIGIN
-        sync: false            # e.g. https://your-app.vercel.app
       - key: NODE_VERSION
         value: 22
       - key: NODE_ENV
         value: production
     # Optional: a persistent disk keeps uploaded models across restarts (paid plans).
+    # Add UPLOAD_DIR=/var/data/uploads to envVars when you enable it.
     # disk:
     #   name: uploads
     #   mountPath: /var/data/uploads
     #   sizeGB: 1
-    # then set UPLOAD_DIR=/var/data/uploads

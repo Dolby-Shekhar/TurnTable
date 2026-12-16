@@ -1,0 +1,10 @@
+.layout { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 340px; gap: 1rem; padding: 0 1rem 1rem; perspective: 1400px; }
+.stage { position: relative; min-width: 0; min-height: 0; overflow: hidden; border-radius: 22px; border: 1px solid var(--line); box-shadow: 0 30px 60px -20px #000c; animation: stage-in .8s cubic-bezier(.2,.8,.2,1) both; }
+.viewer-canvas { position: absolute; inset: 0; overflow: hidden; }
+.viewer-canvas canvas { cursor: grab; touch-action: none; } .viewer-canvas canvas:active { cursor: grabbing; }
+.stage.dragging { border-color: var(--lamp); }
+@keyframes stage-in { from { opacity: 0; transform: translateZ(-160px) rotateX(8deg); } }
+
+.sidebar { min-height: 0; display: flex; flex-direction: column; gap: .8rem; padding: .9rem; border-radius: 22px; background: var(--surface); border: 1px solid var(--line);
+  box-shadow: 0 8px 0 var(--edge), 0 30px 60px -20px #000c; margin-bottom: 8px; transform-origin: right center; animation: hinge .9s .15s cubic-bezier(.2,.8,.2,1) both; }
+@keyframes hinge { from { opacity: 0; transform: rotateY(-35deg) translateX(40px); } }

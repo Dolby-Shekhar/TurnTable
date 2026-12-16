@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
@@ -14,7 +16,21 @@ export function createApp() {
   app.set('trust proxy', 1); // correct https URLs behind Render/Heroku-style proxies
 
   // Uploaded models are fetched cross-origin by the SPA, so relax CORP for them.
-  app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
+  app.use(
+    helmet({
+      crossOriginResourcePolicy: { policy: 'cross-origin' },
+      contentSecurityPolicy: {
+        directives: {
+          scriptSrc: ["'self'", "'wasm-unsafe-eval'"], // wasm: Meshopt decoder
+          styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
+          fontSrc: ["'self'", 'https://fonts.gstatic.com'],
+          imgSrc: ["'self'", 'data:', 'blob:'],
+          connectSrc: ["'self'", 'data:', 'blob:', 'https://raw.githubusercontent.com', ...(env.publicBaseUrl ? [env.publicBaseUrl] : [])],
+          upgradeInsecureRequests: env.isProd ? [] : null,
+        },
+      },
+    }),
+  );
   app.use(
     cors({
       origin: env.clientOrigins.includes('*') ? true : env.clientOrigins,
@@ -34,6 +50,17 @@ export function createApp() {
   app.use(express.json({ limit: '100kb' }));
   app.use('/api/models', modelRoutes);
   app.use('/api/settings', settingsRoutes);
+
+  // Single-service deploy: the same server hands out the React build.
+  const indexHtml = path.join(env.clientDir, 'index.html');
+  if (fs.existsSync(indexHtml)) {
+    app.use('/assets', express.static(path.join(env.clientDir, 'assets'), { maxAge: '1y', immutable: true, fallthrough: false }));
+    app.use(express.static(env.clientDir, { index: false }));
+    app.get('/{*path}', (req, res, next) => {
+      if (/^\/(api|uploads)(\/|$)/.test(req.path)) return next();
+      res.set('Cache-Control', 'no-cache').sendFile(indexHtml);
+    });
+  }
 
   app.use(notFound);
   app.use(errorHandler);

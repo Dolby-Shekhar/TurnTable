@@ -1,0 +1,22 @@
+.views, .dock { position: absolute; z-index: 3; display: flex; gap: .3rem; padding: .3rem; border-radius: 14px; background: #121830d9; border: 1px solid var(--line); backdrop-filter: blur(14px); box-shadow: 0 10px 24px #0007; }
+.views { top: .9rem; right: .9rem; }
+.dock { left: 50%; bottom: 2.6rem; transform: translateX(-50%); white-space: nowrap; max-width: calc(100% - 1rem); overflow-x: auto; }
+.chip { background: none; border: 0; border-radius: 10px; padding: .48rem .8rem; font-size: .8rem; font-weight: 500; color: var(--muted); transition: background .15s, color .15s; }
+.chip:hover { color: var(--text); background: #ffffff12; }
+.chip:active { transform: translateY(1px); }
+.chip.on { background: var(--text); color: #121830; }
+.hint { position: absolute; z-index: 2; bottom: .6rem; left: 0; right: 0; margin: 0; padding: 0 .8rem; text-align: center; pointer-events: none; font-size: .74rem; color: #eef2ff; text-shadow: 0 1px 4px #000, 0 0 8px #000; }
+
+.veil { position: absolute; inset: 0; z-index: 4; display: grid; place-content: center; justify-items: center; gap: 1.2rem; background: #0d1122cc; font-size: .86rem; color: var(--muted); }
+.orbit { position: relative; width: 64px; height: 64px; transform-style: preserve-3d; animation: gyro 2.4s linear infinite; }
+.orbit i { position: absolute; inset: 0; border-radius: 50%; border: 2px solid var(--softbox); }
+.orbit i:nth-child(2) { transform: rotateY(60deg); border-color: var(--lamp); } .orbit i:nth-child(3) { transform: rotateY(120deg); border-color: var(--text); }
+@keyframes gyro { to { transform: rotateX(360deg) rotateY(360deg); } }
+.dropzone { position: absolute; inset: 12px; z-index: 5; display: grid; place-items: center; pointer-events: none; border: 2px dashed var(--lamp); border-radius: 16px; background: #0d1122d9; font-weight: 600; }
+
+/* hotspots drawn by ViewerEngine */
+.annotation-layer { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.hotspot { position: absolute; left: 0; top: 0; will-change: transform; }
+.hotspot .dot { position: absolute; left: -12px; top: -12px; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: var(--lamp); color: #2a1a00; border: 2px solid #fff; font-size: .72rem; font-weight: 700; box-shadow: 0 0 0 0 #ffb547aa; animation: ping 2s ease-out infinite; }
+@keyframes ping { 70%, 100% { box-shadow: 0 0 0 12px #ffb54700; } }
+.hotspot .tag { position: absolute; left: 20px; top: -13px; padding: .25rem .6rem; border-radius: 8px; background: #121830e6; border: 1px solid var(--line); color: #fff; font-size: .76rem; white-space: nowrap; }

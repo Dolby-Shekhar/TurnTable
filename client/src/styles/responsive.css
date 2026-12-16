@@ -1,0 +1,13 @@
+@media (max-width: 860px) {
+  .app { overflow-y: auto; }
+  .model-name { visibility: hidden; }
+  .layout { flex: none; display: flex; flex-direction: column; }
+  .stage { height: 62dvh; min-height: 340px; flex: none; }
+  .sidebar { animation-name: stage-in; }
+  .panel { flex: none; overflow: visible; }
+  .views { left: .5rem; right: .5rem; top: .5rem; justify-content: space-around; }
+  .dock .chip { padding: .55rem .6rem; }
+  .toast { bottom: auto; top: 4rem; left: 5vw; right: 5vw; max-width: none; pointer-events: none; }
+}
+
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }

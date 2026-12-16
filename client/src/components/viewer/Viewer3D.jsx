@@ -1,12 +1,12 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
-import { ViewerEngine } from '../three/ViewerEngine.js';
+import { ViewerEngine } from '../../three/ViewerEngine.js';
 
 /**
  * Thin React shell around ViewerEngine. Props are mirrored into the engine via
  * effects; `onLoadState` reports loading / ready / error back to the page.
  */
 const Viewer3D = forwardRef(function Viewer3D(
-  { modelUrl, backgroundColor, wireframe, environment, tintColor, annotations, autoRotate, showGrid, onPick, onLoadState },
+  { modelUrl, backgroundColor, wireframe, environment, tintColor, annotations, autoRotate, showGrid, pickMode, onPick, onLoadState },
   ref,
 ) {
   const containerRef = useRef(null);
@@ -17,6 +17,7 @@ const Viewer3D = forwardRef(function Viewer3D(
   useImperativeHandle(ref, () => ({
     resetView: () => engineRef.current?.resetView(),
     screenshot: () => engineRef.current?.screenshot(),
+    setView: (name) => engineRef.current?.setView(name),
   }), []);
 
   useEffect(() => {
@@ -40,7 +41,7 @@ const Viewer3D = forwardRef(function Viewer3D(
     let cancelled = false;
     onLoadState?.({ status: 'loading' });
     engine
-      .loadModel(modelUrl)
+      .loadModel(modelUrl, (progress) => !cancelled && onLoadState?.({ status: 'loading', progress }))
       .then(() => !cancelled && onLoadState?.({ status: 'ready' }))
       .catch((err) => {
         if (cancelled) return;
@@ -58,6 +59,7 @@ const Viewer3D = forwardRef(function Viewer3D(
   useEffect(() => engineRef.current?.setAnnotations(annotations), [annotations]);
   useEffect(() => engineRef.current?.setAutoRotate(autoRotate), [autoRotate]);
   useEffect(() => engineRef.current?.setGrid(showGrid), [showGrid]);
+  useEffect(() => engineRef.current?.setPickMode(pickMode), [pickMode]);
 
   return <div className="viewer-canvas" ref={containerRef} />;
 });

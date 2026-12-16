@@ -1,0 +1,11 @@
+{
+  "name": "turntable",
+  "version": "1.0.0",
+  "private": true,
+  "engines": { "node": ">=20.19" },
+  "scripts": {
+    "build": "npm ci --prefix client --include=dev && npm run build --prefix client && npm ci --prefix server --omit=dev",
+    "start": "node server/src/index.js",
+    "test": "npm test --prefix server"
+  }
+}

@@ -1,9 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import Viewer3D from './components/Viewer3D.jsx';
-import ControlsPanel from './components/ControlsPanel.jsx';
-import AnnotationList from './components/AnnotationList.jsx';
-import SavedSettings from './components/SavedSettings.jsx';
-import { deleteSettings, fetchSettings, saveSettings, uploadModel } from './api/client.js';
+import TopBar from './components/layout/TopBar.jsx';
+import Stage from './components/viewer/Stage.jsx';
+import UploadButton from './components/panels/UploadButton.jsx';
+import SceneControls from './components/panels/SceneControls.jsx';
+import AnnotationList from './components/panels/AnnotationList.jsx';
+import SavedSettings from './components/panels/SavedSettings.jsx';
+import useToast from './hooks/useToast.js';
+import useSavedSettings from './hooks/useSavedSettings.js';
+import { saveSettings, uploadModel } from './api/client.js';
 import { DEFAULT_MODEL, MAX_UPLOAD_MB } from './config.js';
 
 const isModelFile = (f) => /\.(glb|gltf)$/i.test(f.name);
@@ -16,45 +20,27 @@ export default function App() {
 
   // `src` is what the viewer renders; `remoteUrl` is the server URL we persist.
   const [model, setModel] = useState({ src: DEFAULT_MODEL.url, name: DEFAULT_MODEL.name, remoteUrl: null, isDefault: true });
-  const [backgroundColor, setBackgroundColor] = useState('#0e1120');
+  const [backgroundColor, setBackgroundColor] = useState('#161c33');
   const [wireframe, setWireframe] = useState(false);
   const [environment, setEnvironment] = useState(true);
-  const [autoRotate, setAutoRotate] = useState(false);
+  const [autoRotate, setAutoRotate] = useState(() => !window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   const [showGrid, setShowGrid] = useState(true);
   const [tintEnabled, setTintEnabled] = useState(false);
   const [tintColor, setTintColor] = useState('#ff6b6b');
   const [annotations, setAnnotations] = useState([]);
+  const [tab, setTab] = useState('scene');
+  const [pickMode, setPickMode] = useState(false);
   const [load, setLoad] = useState({ status: 'loading' });
-  const [toast, setToast] = useState(null);
+  const { toast, notify } = useToast();
+  const { saved, refreshSaved, removeSaved } = useSavedSettings(notify);
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
-  const [saved, setSaved] = useState({ items: [], loading: true });
-
-  const notify = useCallback((text, kind = 'info') => {
-    setToast({ text, kind, id: Date.now() });
-  }, []);
-  useEffect(() => {
-    if (!toast) return;
-    const t = setTimeout(() => setToast(null), 4500);
-    return () => clearTimeout(t);
-  }, [toast]);
 
   // Free the memory behind a local file once it is no longer displayed.
   useEffect(() => {
     if (!model.src.startsWith('blob:')) return;
     return () => URL.revokeObjectURL(model.src);
   }, [model.src]);
-
-  const refreshSaved = useCallback(async () => {
-    setSaved((s) => ({ ...s, loading: true }));
-    try {
-      setSaved({ items: await fetchSettings(), loading: false });
-    } catch (err) {
-      setSaved({ items: [], loading: false });
-      notify(err.message, 'error');
-    }
-  }, [notify]);
-  useEffect(() => { refreshSaved(); }, [refreshSaved]);
 
   async function handleFile(file) {
     if (!isModelFile(file)) return notify('Please choose a .glb or .gltf file', 'error');
@@ -118,104 +104,106 @@ export default function App() {
     notify(s.modelUrl ? 'Configuration applied' : 'Applied (no model was stored with it)', 'success');
   }
 
-  async function handleDelete(id) {
-    if (!window.confirm('Delete this saved configuration?')) return;
-    try {
-      await deleteSettings(id);
-      setSaved((s) => ({ ...s, items: s.items.filter((i) => i._id !== id) }));
-    } catch (err) {
-      notify(err.message, 'error');
-    }
-  }
-
   function handleScreenshot() {
     const url = viewerRef.current?.screenshot();
     if (!url) return;
     Object.assign(document.createElement('a'), { href: url, download: 'model-view.png' }).click();
   }
 
-  function handleDrop(e) {
-    e.preventDefault();
-    const file = e.dataTransfer.files?.[0];
-    if (file) handleFile(file);
+  function handleLoadState(state) {
+    setLoad(state);
+    if (state.status === 'error') notify(`Could not load model: ${state.message}`, 'error');
   }
 
   const handlePick = useCallback((position) => {
+    setTab('hotspots');
     setAnnotations((list) => list.length >= 50 ? list : [...list, { id: newId(), label: `Hotspot ${list.length + 1}`, position }]);
   }, []);
 
+  const loading = load.status === 'loading';
+  const tabs = [
+    ['scene', 'Scene'],
+    ['hotspots', 'Hotspots', annotations.length],
+    ['saved', 'Saved', saved.items.length],
+  ];
+
   return (
     <div className="app">
-      <header className="topbar">
-        <div className="brand">
-          <span className="logo" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2" strokeLinejoin="round"><path d="M12 2 3 7v10l9 5 9-5V7l-9-5Z" /><path d="M3 7l9 5 9-5M12 12v10" /></svg>
-          </span>
-          <h1>Turntable<small>3D Product Viewer</small></h1>
-        </div>
-        <span className={`status ${load.status}`}>
-          {load.status === 'loading' && 'Loading model…'}
-          {load.status === 'ready' && 'Ready'}
-          {load.status === 'error' && 'Model failed to load'}
-        </span>
-      </header>
+      <TopBar modelName={model.name} status={load.status} uploading={uploading} />
 
       <main className="layout">
-        <aside className="sidebar">
-          <ControlsPanel
-            modelName={model.name}
-            onFile={handleFile}
-            backgroundColor={backgroundColor}
-            onBackground={setBackgroundColor}
-            wireframe={wireframe}
-            onWireframe={setWireframe}
-            environment={environment}
-            onEnvironment={setEnvironment}
-            tintEnabled={tintEnabled}
-            tintColor={tintColor}
-            onTintEnabled={setTintEnabled}
-            onTint={setTintColor}
-            onResetView={() => viewerRef.current?.resetView()}
-            onSave={handleSave}
-            saving={saving}
-            busy={uploading || load.status === 'loading'}
-          />
-          <AnnotationList
-            annotations={annotations}
-            onRename={(id, label) => setAnnotations((l) => l.map((a) => (a.id === id ? { ...a, label } : a)))}
-            onRemove={(id) => setAnnotations((l) => l.filter((a) => a.id !== id))}
-          />
-          <SavedSettings items={saved.items} loading={saved.loading} onApply={applySaved} onDelete={handleDelete} onRefresh={refreshSaved} />
-        </aside>
+        <Stage
+          viewerRef={viewerRef}
+          viewer={{
+            modelUrl: model.src,
+            backgroundColor,
+            wireframe,
+            environment,
+            tintColor: tintEnabled ? tintColor : null,
+            annotations,
+            autoRotate: autoRotate && !pickMode,
+            showGrid,
+            pickMode,
+            onPick: handlePick,
+            onLoadState: handleLoadState,
+          }}
+          load={load}
+          onFile={handleFile}
+          onToggleSpin={() => setAutoRotate((v) => !v)}
+          spinning={autoRotate}
+          onTogglePlatform={() => setShowGrid((v) => !v)}
+          onTogglePick={() => setPickMode((v) => !v)}
+          onScreenshot={handleScreenshot}
+        />
 
-        <section className="stage" onDragOver={(e) => e.preventDefault()} onDrop={handleDrop}>
-          <div className="toolbar">
-            <button className={`chip ${autoRotate ? 'on' : ''}`} onClick={() => setAutoRotate((v) => !v)} aria-pressed={autoRotate}>Auto-rotate</button>
-            <button className={`chip ${showGrid ? 'on' : ''}`} onClick={() => setShowGrid((v) => !v)} aria-pressed={showGrid}>Grid</button>
-            <button className="chip" onClick={() => viewerRef.current?.resetView()}>Reset view</button>
-            <button className="chip" onClick={handleScreenshot}>Screenshot</button>
+        <aside className="sidebar">
+          <UploadButton modelName={model.name} onFile={handleFile} uploading={uploading} />
+
+          <nav className="tabs" style={{ '--i': tabs.findIndex(([id]) => id === tab) }} role="tablist">
+            {tabs.map(([id, label, count]) => (
+              <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)}>
+                {label}{count > 0 && <span className="count">{count}</span>}
+              </button>
+            ))}
+          </nav>
+
+          <div className="panel" key={tab} role="tabpanel">
+            {tab === 'scene' && (
+              <SceneControls
+                backgroundColor={backgroundColor}
+                onBackground={setBackgroundColor}
+                wireframe={wireframe}
+                onWireframe={setWireframe}
+                environment={environment}
+                onEnvironment={setEnvironment}
+                tintEnabled={tintEnabled}
+                tintColor={tintColor}
+                onTintEnabled={setTintEnabled}
+                onTint={setTintColor}
+              />
+            )}
+            {tab === 'hotspots' && (
+              <AnnotationList
+                annotations={annotations}
+                onRename={(id, label) => setAnnotations((l) => l.map((a) => (a.id === id ? { ...a, label } : a)))}
+                onRemove={(id) => setAnnotations((l) => l.filter((a) => a.id !== id))}
+              />
+            )}
+            {tab === 'saved' && (
+              <SavedSettings items={saved.items} loading={saved.loading} onApply={applySaved} onDelete={removeSaved} onRefresh={refreshSaved} />
+            )}
           </div>
-          {load.status === 'loading' && (
-            <div className="loading" role="status"><span className="spinner" />Loading model…</div>
-          )}
-          <Viewer3D
-            ref={viewerRef}
-            modelUrl={model.src}
-            backgroundColor={backgroundColor}
-            wireframe={wireframe}
-            environment={environment}
-            tintColor={tintEnabled ? tintColor : null}
-            annotations={annotations}
-            autoRotate={autoRotate}
-            showGrid={showGrid}
-            onPick={handlePick}
-            onLoadState={(s) => { setLoad(s); if (s.status === 'error') notify(`Could not load model: ${s.message}`, 'error'); }}
-          />
-          <p className="hint">Drag: rotate · Right-drag: pan · Scroll: zoom · Double-click: hotspot · Drop: load</p>
-        </section>
+
+          <div className="actions">
+            <button className="btn" onClick={() => viewerRef.current?.resetView()}>Reset view</button>
+            <button className="btn primary" onClick={handleSave} disabled={saving || uploading || loading}>
+              {saving ? 'Saving…' : uploading || loading ? 'Please wait…' : 'Save settings'}
+            </button>
+          </div>
+        </aside>
       </main>
 
-      {toast && <div className={`toast ${toast.kind}`} role="status">{toast.text}</div>}
+      {toast && <div key={toast.id} className={`toast ${toast.kind}`} role="status">{toast.text}</div>}
     </div>
   );
 }
