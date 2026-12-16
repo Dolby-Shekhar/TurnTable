@@ -1,0 +1,26 @@
+{
+  "name": "turntable-server",
+  "version": "1.0.0",
+  "description": "REST API for Turntable, a 3D product viewer",
+  "type": "module",
+  "main": "src/index.js",
+  "engines": {
+    "node": ">=20.19"
+  },
+  "scripts": {
+    "start": "node src/index.js",
+    "dev": "node --watch src/index.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "dotenv": "^17.4.2",
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.6",
+    "helmet": "^8.3.1",
+    "mongoose": "^9.13.6",
+    "morgan": "^1.10.0",
+    "multer": "^2.5.0",
+    "zod": "^4.6.7"
+  }
+}
